@@ -3,7 +3,9 @@ Applying the muscle spasticity model outlined in the "Simulating Muscle Spastici
 Email vratinmankidy2027@u.northwestern.edu for any questions.
 
 **Questions while making:**
-1. does it matter how far you make your line of code (when to indent)
+1. Does it matter how far you make your line of code (when to indent)
+2. Do README manuals include images?
+3. I see the value in periodical updates, but unsure how to rank them in terms of importance. Easy to become overwhelmed.
 
 **First Updated January 20th 2025:**
 Extended Manual for mapping the SimTK Spasticity Model onto MATLAB. Found at this link: https://simtk.org/frs/?group_id=1499
@@ -16,8 +18,11 @@ A manual is available in the initial download. This guide is  meant to clarify t
 **Downloads**
 1. OpenSim
 2. OpenSim API configured to MATLAB (instructions can be found https://opensimconfluence.atlassian.net/wiki/spaces/OpenSim/pages/53089380/Scripting+with+Matlab)
-3. GPOPS-II, must be 'purchased' with Northwestern email to be able to get it for free. Also requires a valid MATLAB license. Takes 1-2 days for processing and download code to be sent
+3. GPOPS-II, must be 'purchased' with a Northwestern email to be able to get it for free. This also requires a valid MATLAB license. It takes 1-2 days for processing, and then the download code should be sent
 4. ADiGator.
+
+**Downloads**
+Running the extensions. Both the GPOPS-II and AdiGator downloads have simple processes that involve running their designated licensing software once in MATLAB.
 
 **First step of the manual:**
 1. Create a folder named 'simcpspasticity'
@@ -28,3 +33,6 @@ A manual is available in the initial download. This guide is  meant to clarify t
 **For running each module.**
 My computer required me to manually set each path. This means upon setting your working location, you must open each file that is prompted to be missing in the terminal, and allow MATLAB to set the path.
 I will update this part if a solution is found. These parts can be found in the various folders
+
+**ERROR AS OF 1/20/25**
+SpasticityGait unfortunately stopped at line 612 due to the lack of 'suptitle' command
