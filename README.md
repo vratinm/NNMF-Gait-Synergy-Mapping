@@ -1,0 +1,31 @@
+# Muscle-Spasticity-Model-Application-onto-Post-Stroke-Gait
+Applying the muscle spasticity model outlined in the "Simulating Muscle Spasticity in Children with Cerebral Palsy" OpenSim deck to Post-Stroke gait.
+Email vratinmankidy2027@u.northwestern.edu for any questions.
+
+Questions while making:
+1. does it matter how far you make your line of code (when to indent)
+
+2. 
+First Updated January 20th 2025:
+Extended Manual for mapping the SimTK Spasticity Model onto MATLAB. Found at this link: https://simtk.org/frs/?group_id=1499
+A manual is available in the initial download. This guide is  meant to clarify the confusions that arose for me during the process that you may also encounter.
+ 
+Prerequisites & Downloads
+1. Windows OS
+2. MATLAB
+
+Downloads
+1. OpenSim
+2. OpenSim API configured to MATLAB (instructions can be found https://opensimconfluence.atlassian.net/wiki/spaces/OpenSim/pages/53089380/Scripting+with+Matlab)
+3. GPOPS-II, must be 'purchased' with Northwestern email to be able to get it for free. Also requires a valid MATLAB license. Takes 1-2 days for processing and download code to be sent
+4. ADiGator.
+
+First step of the manual:
+1. Create a folder named 'simcpspasticity'
+2. Create subfolders 'Data' and 'OpenSim'
+3. Upon downloading all the subject files 's1' all the way to 's12', drag the s1 folder under s1/simcpspasticity-data-s1/Data and paste into simcpspasticity/Data
+4. Repeat for the OpenSim section
+
+**For running each module.**
+My computer required me to manually set each path. This means upon setting your working location, you must open each file that is prompted to be missing in the terminal, and allow MATLAB to set the path.
+I will update this part if a solution is found. These parts can be found in the various folders
