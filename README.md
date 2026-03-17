@@ -1,6 +1,5 @@
 # syneRgies Model
 <img width="1800" height="1200" alt="Classic_style_meanEMG_dark" src="https://github.com/user-attachments/assets/dcaf4392-aa23-480e-be1c-71b71bb20886" />
-<img width="1800" height="2400" alt="plot_classified_syns_dark" src="https://github.com/user-attachments/assets/6ec969c4-371d-42d6-8e35-1343f7e69712" />
 <img width="1800" height="1200" alt="classic_style_plot_syn_trials_dark" src="https://github.com/user-attachments/assets/b6425154-ea3c-4156-b712-c363bddaeedf" />
 <img width="1600" height="1200" alt="classic_style_classified_syns_UMAP" src="https://github.com/user-attachments/assets/d0e84e4d-f88a-47c9-b4e1-41af3043cd82" />
 
