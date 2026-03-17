@@ -1,0 +1,351 @@
+# ============================================================
+# classic-style muscle synergy analysis for strides 21-93
+# ============================================================
+# This script:
+# 1) Loads EMG and gait-cycle timing files
+# 2) Keeps strides 21-93
+# 3) Splits them into multiple trial blocks
+# 4) Builds musclesyneRgies EMG objects
+# 5) Normalizes EMG
+# 6) Extracts synergies with NMF
+# 7) Classifies synergies across trials
+# 8) Produces classic-style figures
+# ============================================================
+
+# ---------------------------
+# 0) Packages
+# ---------------------------
+install.packages(c("musclesyneRgies", "readxl", "dplyr", "stringr"))
+library(musclesyneRgies)
+library(readxl)
+library(dplyr)
+library(stringr)
+
+# ---------------------------
+# 1) Save directory
+# ---------------------------
+# Change if you want a different folder
+save_dir <- "~/Downloads"
+
+# Optional: confirm it exists
+if (!dir.exists(path.expand(save_dir))) {
+  stop("Save directory does not exist: ", save_dir)
+}
+
+# ---------------------------
+# 2) Choose files
+# ---------------------------
+# First choose EMG21_93 comp.xlsx
+emg_path <- file.choose()
+
+# Then choose GCTimes_R.xlsx
+gc_path <- file.choose()
+
+# ---------------------------
+# 3) Read Excel sheets
+# ---------------------------
+# Change sheet names here only if your file uses different sheet names
+emg_df <- read_excel(emg_path, sheet = "Sheet2")
+gc_df  <- read_excel(gc_path, sheet = "in")
+
+# ---------------------------
+# 4) Clean gait cycle table
+# ---------------------------
+# Removes '*' characters if present and converts to numeric
+gc_df <- gc_df %>%
+  mutate(
+    `Gait Cycle Number` = as.numeric(str_replace_all(`Gait Cycle Number`, "\\*", "")),
+    `Initial Time`      = as.numeric(str_replace_all(`Initial Time`, "\\*", "")),
+    `Final Time`        = as.numeric(str_replace_all(`Final Time`, "\\*", ""))
+  )
+
+# Keep only strides 21-93
+gc_all <- gc_df %>%
+  filter(`Gait Cycle Number` >= 21, `Gait Cycle Number` <= 93)
+
+# Safety check
+if (nrow(gc_all) == 0) {
+  stop("No gait cycles found between 21 and 93.")
+}
+
+print("Number of strides retained:")
+print(nrow(gc_all))
+
+# ---------------------------
+# 5) Prepare EMG table
+# ---------------------------
+# Rename Time -> time because the package expects first EMG column to be time
+# Edit muscle names below if your columns differ
+emg_right <- emg_df %>%
+  rename(time = Time) %>%
+  select(
+    time,
+    R_VM,
+    R_RF,
+    R_BF,
+    R_SemiT,
+    R_GastrocL,
+    R_TA,
+    R_Sol
+  ) %>%
+  as.data.frame()
+
+# Safety checks
+if (!"time" %in% names(emg_right)) {
+  stop("No time column found after renaming.")
+}
+
+if (any(!sapply(emg_right, is.numeric))) {
+  stop("Some EMG columns are not numeric.")
+}
+
+# ---------------------------
+# 6) Split strides 21-93 into multiple trials
+# ---------------------------
+# classic classification works across multiple trials.
+# Since you have one recording, we create multiple stride blocks.
+
+# You can change these block boundaries if you want.
+trial_ranges <- list(
+  Trial1 = c(21, 33),
+  Trial2 = c(34, 45),
+  Trial3 = c(46, 57),
+  Trial4 = c(58, 69),
+  Trial5 = c(70, 81),
+  Trial6 = c(82, 93)
+)
+
+# ---------------------------
+# 7) Helper function: build one EMG object
+# ---------------------------
+make_trial_object <- function(start_stride, end_stride, emg_table, gc_table) {
+  gc_sub <- gc_table %>%
+    filter(`Gait Cycle Number` >= start_stride,
+           `Gait Cycle Number` <= end_stride) %>%
+    select(`Initial Time`, `Final Time`) %>%
+    as.data.frame()
+  
+  if (nrow(gc_sub) < 2) {
+    stop("Not enough strides in block ", start_stride, "-", end_stride)
+  }
+  
+  trial_obj <- list(
+    cycles = gc_sub,
+    emg    = emg_table
+  )
+  
+  class(trial_obj) <- "EMG"
+  trial_obj
+}
+
+# ---------------------------
+# 8) Build RAW_DATA list
+# ---------------------------
+RAW_DATA <- list()
+
+for (nm in names(trial_ranges)) {
+  start_stride <- trial_ranges[[nm]][1]
+  end_stride   <- trial_ranges[[nm]][2]
+  
+  RAW_DATA[[nm]] <- make_trial_object(
+    start_stride = start_stride,
+    end_stride   = end_stride,
+    emg_table    = emg_right,
+    gc_table     = gc_df
+  )
+}
+
+print("Trials created:")
+print(names(RAW_DATA))
+
+# Inspect one object
+print("Example EMG object structure:")
+print(class(RAW_DATA[[1]]))
+print(names(RAW_DATA[[1]]))
+print(head(RAW_DATA[[1]]$cycles))
+print(head(RAW_DATA[[1]]$emg))
+
+# ---------------------------
+# 9) Normalize EMG
+# ---------------------------
+# Start with normEMG directly if your EMG is already rectified/processed.
+# This mirrors the classic pipeline stage after filtering.
+norm_EMG <- lapply(
+  RAW_DATA,
+  function(x) {
+    normEMG(
+      x,
+      cycle_div = c(100, 100)
+    )
+  }
+)
+
+print("Normalized EMG objects created.")
+print(names(norm_EMG))
+
+# ---------------------------
+# 10) Plot mean normalized EMG
+# ---------------------------
+png(
+  filename = file.path(save_dir, "Classic_style_meanEMG_dark.png"),
+  width = 1800,
+  height = 1200,
+  res = 180
+)
+
+plot_meanEMG(
+  norm_EMG[[1]],
+  trial = names(norm_EMG)[1],
+  row_number = 3,
+  col_number = 3,
+  dark_mode = TRUE,
+  line_size = 0.8,
+  line_col = "tomato3"
+)
+
+dev.off()
+
+# ---------------------------
+# 11) Extract synergies
+# ---------------------------
+# This is the classic-style core extraction step
+SYNS <- lapply(norm_EMG, synsNMF)
+
+print("Synergy extraction complete.")
+
+# Print the number of synergies found in each trial
+syn_counts <- sapply(SYNS, function(x) x$syns)
+print("Synergy counts by trial:")
+print(syn_counts)
+
+# ---------------------------
+# 12) Plot one trial's synergies
+# ---------------------------
+png(
+  filename = file.path(save_dir, "classic_style_plot_syn_trials_dark.png"),
+  width = 1800,
+  height = 1200,
+  res = 180
+)
+
+pp <- plot_syn_trials(
+  SYNS[[1]],
+  max_syns = max(unlist(lapply(SYNS, function(x) x$syns))),
+  trial = names(SYNS)[1],
+  dark_mode = TRUE,
+  line_size = 0.8,
+  line_col = "tomato1",
+  sd_col = "tomato4"
+)
+
+dev.off()
+
+# ---------------------------
+# 13) Classify synergies across trials
+# ---------------------------
+# This is what creates the classic-style grouped layout
+SYNS_classified <- classify_kmeans(SYNS)
+
+print("Synergies classified successfully.")
+
+# ---------------------------
+# 14) Plot classified synergies
+# ---------------------------
+# This is the main classic-style figure you want
+png(
+  filename = file.path(save_dir, "classic_style_classified_syns_dark.png"),
+  width = 1800,
+  height = 2400,
+  res = 180
+)
+
+pp <- plot_classified_syns(
+  SYNS_classified,
+  dark_mode = TRUE,
+  line_col = "tomato1",
+  sd_col = "tomato4",
+  condition = "R"
+)
+
+dev.off()
+
+# ---------------------------
+# 15) Optional UMAP classified plot
+# ---------------------------
+png(
+  filename = file.path(save_dir, "classic_style_classified_syns_UMAP.png"),
+  width = 1600,
+  height = 1200,
+  res = 180
+)
+
+pp <- plot_classified_syns_UMAP(
+  SYNS_classified,
+  condition = "R"
+)
+
+dev.off()
+
+# ---------------------------
+# 16) Save R objects
+# ---------------------------
+saveRDS(
+  RAW_DATA,
+  file = file.path(save_dir, "RAW_DATA_21_93_multi_trial.rds")
+)
+
+saveRDS(
+  norm_EMG,
+  file = file.path(save_dir, "norm_EMG_21_93_multi_trial.rds")
+)
+
+saveRDS(
+  SYNS,
+  file = file.path(save_dir, "SYNS_21_93_multi_trial.rds")
+)
+
+saveRDS(
+  SYNS_classified,
+  file = file.path(save_dir, "SYNS_classified_21_93_multi_trial.rds")
+)
+
+# ---------------------------
+# 17) Save summary text
+# ---------------------------
+summary_file <- file.path(save_dir, "classic_style_synergy_summary.txt")
+
+sink(summary_file)
+
+cat("classic-style muscle synergy analysis summary\n")
+cat("==========================================\n\n")
+
+cat("Trials used:\n")
+print(names(RAW_DATA))
+cat("\n")
+
+cat("Stride blocks:\n")
+print(trial_ranges)
+cat("\n")
+
+cat("Synergy counts by trial:\n")
+print(syn_counts)
+cat("\n")
+
+cat("Names in SYNS[[1]]:\n")
+print(names(SYNS[[1]]))
+cat("\n")
+
+cat("Names in SYNS_classified:\n")
+print(names(SYNS_classified))
+cat("\n")
+
+sink()
+
+# ---------------------------
+# 18) Final message
+# ---------------------------
+print("Done. Output files saved to:")
+print(path.expand(save_dir))
+
+print("Main figure to open:")
+print(file.path(path.expand(save_dir), "classic_style_classified_syns_dark.png"))
