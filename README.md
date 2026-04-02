@@ -1,3 +1,6 @@
+# New NNMF Model
+According to Rabbi et al. 2020, "Non-negative matrix factorisation is the best factorisation method for identifying muscle synergies in dynamic tasks with different levels of muscle contraction."
+
 # syneRgies Model
 
 Utilizing code from the syneRgies Model (found here: https://github.com/alesantuz/musclesyneRgies) to create muscle synergy graphs from EMG data.
@@ -7,13 +10,14 @@ Utilizing code from the syneRgies Model (found here: https://github.com/alesantu
 <img width="1600" height="1200" alt="classic_style_classified_syns_UMAP" src="https://github.com/user-attachments/assets/d0e84e4d-f88a-47c9-b4e1-41af3043cd82" />
 
 
+
 # Muscle-Spasticity-Model-Application-onto-Post-Stroke-Gait
 Applying the muscle spasticity model outlined in the "Simulating Muscle Spasticity in Children with Cerebral Palsy" OpenSim deck to Post-Stroke gait.
 Email vratinmankidy2027@u.northwestern.edu for any questions.
 
 **Questions while making:**
-1. Does it matter how far you make your line of code (when to indent)
-2. Do README manuals include images?
+1. Does the length of indentation matter?
+2. README manuals without images -- are they still beneficial? How to include images in all types of README manuals.
 3. I see the value in periodical updates, but unsure how to rank them in terms of importance. Easy to become overwhelmed.
 
 **First Updated January 20th 2025:**
