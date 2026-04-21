@@ -91,4 +91,4 @@ Results stored in `NNMFresults.(condition).(participant).Paretic`:
 
 ## Output Map
 
-| <img width="832" height="530" alt="Screenshot 2026-04-21 at 2 39 54 PM" src="https://github.com/user-attachments/assets/94d38ec0-8511-4f08-8480-0281f2b29eee" /> |
+<img width="832" height="530" alt="Screenshot 2026-04-21 at 2 39 54 PM" src="https://github.com/user-attachments/assets/94d38ec0-8511-4f08-8480-0281f2b29eee" /> 
