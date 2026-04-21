@@ -6,7 +6,7 @@
 
 A MATLAB pipeline for processing lower-limb EMG signals and extracting muscle synergies in gait rehabilitation. Takes raw recordings from 7 leg muscles (listed below), filters them, and uses **Non-Negative Matrix Factorization (NNMF)** to identify the quantities and attributes of coordinated muscle patterns a patient uses.
 
-> **Clinical insight:** Generally, fewer synergies = more simplified motor control, often indicating greater stroke severity.
+> **Clinical Principle Guiding Our Hypothesis:** Generally, fewer synergies = more simplified motor control, often indicating greater stroke severity.
 
 ---
 
