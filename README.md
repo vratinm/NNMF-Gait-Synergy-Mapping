@@ -4,16 +4,16 @@
 ![Research](https://img.shields.io/badge/Domain-Stroke%20Rehab-green)
 ![License](https://img.shields.io/badge/License-Research%20Use-lightgrey)
 
-A MATLAB pipeline for processing lower-limb EMG signals and extracting muscle synergies in stroke rehabilitation research. Takes raw recordings from 7 leg muscles, cleans them, and uses **Non-Negative Matrix Factorization (NNMF)** to find how many coordinated muscle patterns a patient uses.
+A MATLAB pipeline for processing lower-limb EMG signals and extracting muscle synergies in gait rehabilitation. Takes raw recordings from 7 leg muscles (listed below), filters them, and uses **Non-Negative Matrix Factorization (NNMF)** to identify the quantities and attributes of coordinated muscle patterns a patient uses.
 
-> **Clinical insight:** Fewer synergies = more simplified motor control, often indicating greater stroke severity.
+> **Clinical insight:** Generally, fewer synergies = more simplified motor control, often indicating greater stroke severity.
 
 ---
 
 ## Pipeline
 
 ```
-Raw EMG → Filter & Clean → Ensemble Average → Label P/NP → NNMF → Synergy Count
+Raw EMG → Filter & Clean → Ensemble Average (0-101) → Label Paretic (P) or Non-Paretic (NP) side → NNMF → Synergy Count
 ```
 
 | Stage | What happens |
@@ -86,3 +86,5 @@ Results stored in `NNMFresults.(condition).(participant).Paretic`:
 | `activL{m}` | Muscle activation matrix H for m synergies |
 | `VAF{m}` | Variance accounted for at m synergies |
 | `optimalP` | First m where VAF > 90% |
+
+![Uploading nnmf_pipeline_detailed.svg…]()
