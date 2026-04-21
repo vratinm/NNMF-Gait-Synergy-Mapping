@@ -1,1 +1,273 @@
+%% =========================================================
+%  EMG FILE IMPORT — Excel (.xlsx / .xls)
+%  Expected columns: Time, L_VM, R_VM, L_RF, R_RF, L_BF,
+%  R_BF, L_SemiT, R_SemiT, L_GastrocL, R_GastrocL,
+%  L_TA, R_TA, L_Sol, R_Sol
+% ==========================================================
+
+% --- USER SETTINGS (edit these) ---------------------------
+excelFile      = '';  % Leave empty to use file picker, or paste full path e.g. '/Users/YourName/Documents/EMG21_93 comp.xlsx'
+EMG.frequency  = 2000;                  % Sampling rate in Hz — change if different
+pareticLimb    = 1;  % 1 = Left limb is paretic,  2 = Right limb is paretic
+participantID  = 'P01';                 % Participant label used in Data struct
+conditionID    = 'FBOff_0001';          % Condition label used in Data struct
+% ----------------------------------------------------------
+
+% If no path given above, open a file picker dialog
+if isempty(excelFile)
+    [fileName, filePath] = uigetfile({'*.xlsx;*.xls','Excel Files'},'Select EMG Excel File');
+    if isequal(fileName,0); error('No file selected.'); end
+    excelFile = fullfile(filePath, fileName);
+end
+fprintf('Using file: %s\n', excelFile);
+
+% Read Excel file into a table
+opts = detectImportOptions(excelFile);
+opts.VariableNamingRule = 'preserve';  % Keep original column names as-is
+rawData = readtable(excelFile, opts);
+
+% Extract time vector
+EMG.time = rawData.Time;
+
+% Channel labels — must match column headers in your Excel file exactly
+EMG.labels = {'L_VM','R_VM','L_RF','R_RF','L_BF','R_BF', ...
+               'L_SemiT','R_SemiT','L_GastrocL','R_GastrocL', ...
+               'L_TA','R_TA','L_Sol','R_Sol'};
+
+% Build channel_data matrix  [nChannels x nSamples]
+nCh      = numel(EMG.labels);
+nSamples = height(rawData);
+EMG.channel_data = zeros(nCh, nSamples);
+for c = 1:nCh
+    EMG.channel_data(c, :) = rawData.(EMG.labels{c})';
+end
+
+fprintf('Loaded %d channels x %d samples from: %s\n', nCh, nSamples, excelFile);
+
+% Map Excel column names -> internal short codes used by ensembleandlabel()
+nameMap = containers.Map( ...
+    {'L_VM','L_RF','L_BF','L_SemiT','L_GastrocL','L_TA','L_Sol', ...
+     'R_VM','R_RF','R_BF','R_SemiT','R_GastrocL','R_TA','R_Sol'}, ...
+    {'LVM', 'LRF', 'LBF', 'LST',   'LLG',       'LTA','LSO', ...
+     'RVM', 'RRF', 'RBF', 'RST',   'RLG',       'RTA','RSO'});
+EMG.names = cellfun(@(x) nameMap(x), EMG.labels, 'UniformOutput', false);
+
+% Pack into the Data struct expected by the rest of the pipeline
+Data.(participantID).(conditionID).EMG.channel_data = EMG.channel_data;
+Data.(participantID).(conditionID).EMG.names        = EMG.names;
+Data.(participantID).(conditionID).EMG.frequency    = EMG.frequency;
+Data.(participantID).(conditionID).Demographics.PareticLimb = pareticLimb;
+
+%% =========================================================
+%  DATA FILTERING
+% ==========================================================
+
+EMG.filtered = zeros(size(EMG.channel_data));
+
+for i = 1:length(EMG.labels)
+    % Skip empty channels
+    if mean(EMG.channel_data(i,:)) == 0
+        continue;
+    end
+
+    % Bandpass 20-500 Hz using FFT (no toolbox needed)
+    EMG.filtered(i,:) = fft_bandpass(EMG.channel_data(i,:), EMG.frequency, 20, 500);
+    % Demean
+    EMG.filtered(i,:) = EMG.filtered(i,:) - mean(EMG.filtered(i,:));
+    % Full-wave rectify (no negative values)
+    EMG.filtered(i,:) = abs(EMG.filtered(i,:));
+    % Low-pass envelope 10 Hz using FFT (no toolbox needed)
+    EMG.filtered(i,:) = fft_bandpass(EMG.filtered(i,:), EMG.frequency, 0, 10);
+    % Max-normalize
+    EMG.filtered(i,:) = EMG.filtered(i,:) ./ max(EMG.filtered(i,:));
+end
+
+%% =========================================================
+%  IDENTIFY PARTICIPANTS WITH VALID EMG DATA
+% ==========================================================
+
+participants    = fieldnames(Data);
+EMGparticipants = [];
+
+for i = 1:numel(participants)
+    % Check if this participant has EMG data (works with single condition too)
+    condFields = fieldnames(Data.(participants{i}));
+    for k = 1:numel(condFields)
+        if isfield(Data.(participants{i}).(condFields{k}), 'EMG')
+            if sum(sum(isnan(Data.(participants{i}).(condFields{k}).EMG.channel_data))) == 0
+                EMGparticipants = [EMGparticipants; i];
+                break;
+            end
+        end
+    end
+end
+
+fprintf('Found %d participant(s) with valid EMG data.\n', numel(EMGparticipants));
+
+%% =========================================================
+%  BUILD ENSEMBLE AVERAGE MATRICES  (paretic / non-paretic)
+% ==========================================================
+
+EMG_Paretic_labels    = {'PVM','PRF','PBF','PST','PTA','PSO','PLG'};
+EMG_NonParetic_labels = {'NPVM','NPRF','NPBF','NPST','NPTA','NPSO','NPLG'};
+
+for i = 1:length(EMGparticipants)
+
+    conditions   = fieldnames(Data.(participants{EMGparticipants(i)}));
+    EMG_Channels = Data.(participants{EMGparticipants(i)}).FBOff_0001.EMG.names;
+
+    % Ensemble average — use first available condition with EMG
+    availCond = '';
+    for k = 1:numel(conditions)
+        if isfield(Data.(participants{EMGparticipants(i)}).(conditions{k}), 'EMG')
+            availCond = conditions{k};
+            break;
+        end
+    end
+    if isempty(availCond)
+        warning('No EMG condition found for %s, skipping.', participants{EMGparticipants(i)});
+        continue;
+    end
+
+    % Use filtered data directly (already processed above)
+    % Build a table from EMG.filtered for this participant
+    pareticIdx    = contains(EMG.labels, 'L_');   % Left channels
+    nonPareticIdx = contains(EMG.labels, 'R_');   % Right channels
+
+    if pareticLimb == 2   % Right is paretic
+        pareticIdx    = contains(EMG.labels, 'R_');
+        nonPareticIdx = contains(EMG.labels, 'L_');
+    end
+
+    pareticCols    = EMG.labels(pareticIdx);
+    nonPareticCols = EMG.labels(nonPareticIdx);
+
+    % Paretic table
+    pareticData = EMG.filtered(pareticIdx, :)';
+    Paretic_EMGTable.SSS.(participants{EMGparticipants(i)}).table = ...
+        array2table(pareticData, 'VariableNames', EMG_Paretic_labels);
+
+    % Non-paretic table
+    nonPareticData = EMG.filtered(nonPareticIdx, :)';
+    NonParetic_EMGTable.SSS.(participants{EMGparticipants(i)}).table = ...
+        array2table(nonPareticData, 'VariableNames', EMG_NonParetic_labels);
+
+    fprintf('Built EMG tables for %s\n', participants{EMGparticipants(i)});
+
+
+end
+
+%% =========================================================
+%  NNMF — PARETIC EXTREMITY, DETERMINE SYNERGY NUMBER (SSS)
+% ==========================================================
+
+rng default  % Fix starting point for reproducibility
+
+for i = 1:numel(EMGparticipants)
+
+    found = 0;
+
+    for m = 1:7   % 7 = total number of muscles per leg
+
+        % Run NNMF (custom, no toolbox needed)
+        % V must be [muscles x samples] for NNMF, so transpose the table
+        V = table2array(Paretic_EMGTable.SSS.(participants{EMGparticipants(i)}).table)';
+        [W, H, rms_val] = custom_nnmf(V, m, 100);
+        NNMFresults.SSS.(participants{EMGparticipants(i)}).Paretic.weightL{m} = W;
+        NNMFresults.SSS.(participants{EMGparticipants(i)}).Paretic.activL{m}  = H;
+        NNMFresults.SSS.(participants{EMGparticipants(i)}).Paretic.rmsL(m)    = rms_val;
+
+        % Reconstruct signal from NNMF factors
+        NNMFresults.SSS.(participants{EMGparticipants(i)}).Paretic.reconstructP{m} = ...
+            NNMFresults.SSS.(participants{EMGparticipants(i)}).Paretic.weightL{m} * ...
+            NNMFresults.SSS.(participants{EMGparticipants(i)}).Paretic.activL{m};
+
+        % Variance Accounted For  (VAF = 1 - SSE/SST)
+       NNMFresults.SSS.(participants{EMGparticipants(i)}).Paretic.VAF{m} = ...
+    100 * (1 - norm(V - NNMFresults.SSS.(participants{EMGparticipants(i)}).Paretic.reconstructP{m})^2 ...
+    / norm(V)^2);
+
+        % Set optimal synergy count when VAF first exceeds 90%
+        if NNMFresults.SSS.(participants{EMGparticipants(i)}).Paretic.VAF{m} > 90 && found == 0
+            found = 1;
+            NNMFresults.SSS.(participants{EMGparticipants(i)}).Paretic.optimalP = m;
+        end
+    end
+end
+
+%% =========================================================
+%  LOCAL FUNCTIONS
+% ==========================================================
+
+function tableEMG = ensembleandlabel(data, paresis, labels)
+% Resample each stride to 101 points, average, then label P / NP sides.
+
+    for i = 1:numel(data)
+        temp(:,:,i) = resample(data{i}', 101, length(data{i}), 0);
+    end
+
+    tableEMG = array2table(mean(temp, 3));
+
+    if paresis == 1   % Left = paretic
+        labels = strrep(labels, 'LG', 'lg');
+        labels = strrep(labels, 'L',  'P');
+        labels = strrep(labels, 'RF', 'rf');
+        labels = strrep(labels, 'R',  'NP');
+        labels = strrep(labels, 'rf', 'RF');
+        labels = strrep(labels, 'lg', 'LG');
+    else              % Right = paretic
+        labels = strrep(labels, 'LG', 'lg');
+        labels = strrep(labels, 'RF', 'rf');
+        labels = strrep(labels, 'L',  'NP');
+        labels = strrep(labels, 'R',  'P');
+        labels = strrep(labels, 'rf', 'RF');
+        labels = strrep(labels, 'lg', 'LG');
+    end
+
+    tableEMG.Properties.VariableNames = labels;
+end
+
+function out = fft_bandpass(signal, fs, lowHz, highHz)
+% Zero-phase bandpass/lowpass filter using FFT — no toolbox required.
+% Set lowHz = 0 for a pure low-pass filter.
+    n    = length(signal);
+    f    = (0:n-1) * (fs/n);          % frequency axis
+    F    = fft(signal);
+    mask = zeros(1, n);
+    if lowHz == 0
+        % Low-pass
+        mask(f <= highHz) = 1;
+        mask(f >= fs - highHz) = 1;   % mirror negative frequencies
+    else
+        % Band-pass
+        mask(f >= lowHz & f <= highHz) = 1;
+        mask(f >= fs-highHz & f <= fs-lowHz) = 1;
+    end
+    out = real(ifft(F .* mask));
+end
+
+function [W, H, rms_val] = custom_nnmf(V, r, replicates)
+% Custom multiplicative-update NNMF — no toolbox required.
+% V ≈ W*H,  V: [m x n],  W: [m x r],  H: [r x n]
+    [m, n] = size(V);
+    best_rms = Inf;
+    W = []; H = [];
+    for rep = 1:replicates
+        % Random non-negative initialisation
+        Wr = abs(randn(m, r));
+        Hr = abs(randn(r, n));
+        for iter = 1:500
+            % Update H
+            Hr = Hr .* (Wr' * V) ./ max(Wr' * Wr * Hr, 1e-10);
+            % Update W
+            Wr = Wr .* (V * Hr') ./ max(Wr * Hr * Hr', 1e-10);
+        end
+        rms_cur = norm(V - Wr*Hr, 'fro') / sqrt(m*n);
+        if rms_cur < best_rms
+            best_rms = rms_cur;
+            W = Wr; H = Hr;
+        end
+    end
+    rms_val = best_rms;
+end
 
