@@ -52,7 +52,7 @@ VAF = 100 × ( 1 - ‖V - W×H‖² / ‖V‖² )  >  90%
 
 ---
 
-## Muscles tracked (per leg)
+## Lower Muscles Groups of Interest
 
 | Code | Muscle | Location |
 |------|--------|----------|
@@ -64,15 +64,13 @@ VAF = 100 × ( 1 - ‖V - W×H‖² / ‖V‖² )  >  90%
 | `SO` | Soleus | Deep calf |
 | `LG` | Lateral Gastrocnemius | Outer calf |
 
-Labels are prefixed with `P` (paretic) or `NP` (non-paretic) — e.g., `PRF`, `NPTA`.
-
 ---
 
 ## Requirements
 
 - MATLAB with Signal Processing Toolbox
 - Custom `Lowpass()` function
-- Data structured as `Data.(participantID).(condition).EMG`
+- EMG Data for above muscle groups: specific structuring of data is TBD
 
 ---
 
