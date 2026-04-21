@@ -64,7 +64,7 @@ VAF = 100 × ( 1 - ‖V - W×H‖² / ‖V‖² )  >  90%
 | `SO` | Soleus | Deep Calf |
 | `LG` | Lateral Gastrocnemius | Outer Calf |
 
-<img width="1024x.8" height="610x.8" alt="image" src="https://github.com/user-attachments/assets/dae701c9-bb7d-4cfb-ab19-761761980c85" />
+<img width="1024x.5" height="610x.5" alt="image" src="https://github.com/user-attachments/assets/dae701c9-bb7d-4cfb-ab19-761761980c85" />
 
 ---
 
