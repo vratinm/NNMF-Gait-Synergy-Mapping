@@ -42,7 +42,7 @@ V  ≈  W  ×  H
 | `H` | Synergy timing | When each synergy fires during the gait cycle |
 | `W` | Muscle weights | Which muscles contribute to each synergy |
 
-### VAF threshold
+### Variance Accounted For (VAF) threshold
 
 Tests **1 → 7 synergies**. Records the first *m* where:
 
