@@ -1,1 +1,279 @@
+%% ============================================================
+%  Muscle synergy extraction from uploaded EMG + gait cycle times
+%  Files:
+%    - EMG21_93 comp.xlsx
+%    - GCTimes_R.xlsx
+%
+%  What this does:
+%    1) Loads EMG and gait cycle timing files
+%    2) Keeps only gait cycles that exist within the EMG time window
+%    3) Extracts each gait cycle
+%    4) Time-normalizes each cycle to 101 points
+%    5) Averages cycles into one ensemble EMG matrix
+%    6) Runs NNMF for 1:n synergies
+%    7) Computes VAF and selects first synergy number with VAF >= 90%
+%    8) Plots synergy weights and activation profiles
+%% ============================================================
 
+clear; clc; close all;
+
+%% ---------------------------
+% User settings
+% ---------------------------
+emgFile = 'EMG21_93 comp.xlsx';
+gcFile  = 'GCTimes_R.xlsx';
+
+% Set desired gait cycles here.
+% If empty, script will automatically use all cycles in GCTimes_R
+% that fall inside the EMG time range.
+selectedCycles = 21:93;
+
+% Right limb channels corresponding to GCTimes_R
+muscleCols = { ...
+    'R_VM', ...
+    'R_RF', ...
+    'R_BF', ...
+    'R_SemiT', ...
+    'R_GastrocL', ...
+    'R_TA', ...
+    'R_Sol'};
+
+muscleNames = {'VM','RF','BF','SemiT','GastrocL','TA','Sol'};
+
+nNorm = 101;          % normalize each gait cycle to 101 samples
+maxSyn = 7;           % max synergies to test
+vafThreshold = 90;    % choose first synergy count reaching this VAF
+nReplicates = 100;    % NNMF replicates for stability
+rng default;          % reproducible NNMF
+
+%% ---------------------------
+% Load EMG
+% ---------------------------
+EMG = readtable(emgFile);
+EMG.Properties.VariableNames = matlab.lang.makeValidName(EMG.Properties.VariableNames);
+
+% Confirm required columns exist
+requiredCols = [{'Time'}, muscleCols];
+missingCols = requiredCols(~ismember(requiredCols, EMG.Properties.VariableNames));
+if ~isempty(missingCols)
+    error('Missing required EMG columns: %s', strjoin(missingCols, ', '));
+end
+
+timeEMG = EMG.Time;
+
+%% ---------------------------
+% Load gait cycle times
+% ---------------------------
+GC = readtable(gcFile, 'TextType', 'string');
+GC.Properties.VariableNames = matlab.lang.makeValidName(GC.Properties.VariableNames);
+
+% Clean starred entries like *1.1505
+GC.GaitCycleNumber = str2double(erase(string(GC.GaitCycleNumber), "*"));
+GC.InitialTime     = str2double(erase(string(GC.InitialTime), "*"));
+GC.FinalTime       = str2double(erase(string(GC.FinalTime), "*"));
+
+% Remove bad rows
+GC = GC(~isnan(GC.GaitCycleNumber) & ~isnan(GC.InitialTime) & ~isnan(GC.FinalTime), :);
+
+%% ---------------------------
+% Keep only cycles fully inside EMG window
+% ---------------------------
+emgStart = min(timeEMG);
+emgEnd   = max(timeEMG);
+
+GCvalid = GC(GC.InitialTime >= emgStart & GC.FinalTime <= emgEnd, :);
+
+if isempty(selectedCycles)
+    GCuse = GCvalid;
+else
+    GCuse = GCvalid(ismember(GCvalid.GaitCycleNumber, selectedCycles), :);
+end
+
+if isempty(GCuse)
+    error('No requested gait cycles fall fully inside the EMG recording window.');
+end
+
+fprintf('Using gait cycles:\n');
+disp(GCuse.GaitCycleNumber');
+
+%% ---------------------------
+% Extract and normalize each gait cycle
+% ---------------------------
+nMuscles = numel(muscleCols);
+nCycles  = height(GCuse);
+
+cyclesNorm = nan(nNorm, nMuscles, nCycles);
+
+for c = 1:nCycles
+    t0 = GCuse.InitialTime(c);
+    t1 = GCuse.FinalTime(c);
+
+    idx = timeEMG >= t0 & timeEMG <= t1;
+
+    if nnz(idx) < 5
+        warning('Skipping cycle %d: too few EMG points.', GCuse.GaitCycleNumber(c));
+        continue;
+    end
+
+    thisT = timeEMG(idx);
+    thisT = thisT - thisT(1);  % local cycle time
+
+    for m = 1:nMuscles
+        sig = EMG{idx, muscleCols{m}};
+
+        % make sure column vector
+        sig = sig(:);
+        thisTlocal = thisT(:);
+
+        % remove NaNs if present
+        good = ~isnan(sig) & ~isnan(thisTlocal);
+        sig = sig(good);
+        thisTlocal = thisTlocal(good);
+
+        if numel(sig) < 5
+            continue;
+        end
+
+        % normalize local time to 0..1
+        thisTlocal = thisTlocal / thisTlocal(end);
+
+        % interpolate to 101 points
+        tq = linspace(0,1,nNorm)';
+        cyclesNorm(:,m,c) = interp1(thisTlocal, sig, tq, 'linear', 'extrap');
+    end
+end
+
+% Remove empty cycles
+keepCycles = squeeze(any(any(~isnan(cyclesNorm),1),2));
+cyclesNorm = cyclesNorm(:,:,keepCycles);
+GCuse = GCuse(keepCycles,:);
+nCycles = height(GCuse);
+
+if nCycles == 0
+    error('All cycles were removed. Check timing alignment.');
+end
+
+fprintf('Retained %d gait cycles for NNMF.\n', nCycles);
+
+%% ---------------------------
+% Optional: normalize each muscle by its max across all retained cycles
+% ---------------------------
+for m = 1:nMuscles
+    temp = cyclesNorm(:,m,:);
+    maxVal = max(temp(:), [], 'omitnan');
+    if ~isnan(maxVal) && maxVal > 0
+        cyclesNorm(:,m,:) = cyclesNorm(:,m,:) ./ maxVal;
+    end
+end
+
+%% ---------------------------
+% Ensemble-average matrix for NNMF
+% Rows = time points (101)
+% Cols = muscles (7)
+% ---------------------------
+ensembleEMG = mean(cyclesNorm, 3, 'omitnan');
+
+% NNMF expects nonnegative matrix; if tiny negatives exist, clip them
+ensembleEMG(ensembleEMG < 0) = 0;
+
+%% ---------------------------
+% Plot ensemble EMG
+% ---------------------------
+figure('Name','Ensemble EMG','Color','w');
+for m = 1:nMuscles
+    subplot(3,3,m);
+    plot(linspace(0,100,nNorm), ensembleEMG(:,m), 'LineWidth', 1.5);
+    xlabel('% Gait Cycle');
+    ylabel('Norm EMG');
+    title(muscleNames{m});
+    xlim([0 100]);
+end
+
+%% ---------------------------
+% NNMF across 1:maxSyn synergies
+% ---------------------------
+Wcell = cell(maxSyn,1);
+Hcell = cell(maxSyn,1);
+VAF   = nan(maxSyn,1);
+RMSE  = nan(maxSyn,1);
+
+X = ensembleEMG';   % muscles x time, standard synergy orientation
+
+for k = 1:maxSyn
+    [W,H,D] = nnmf(X, k, 'algorithm', 'mult', 'replicates', nReplicates);
+
+    Xhat = W*H;
+
+    Wcell{k} = W;
+    Hcell{k} = H;
+    RMSE(k) = D;
+
+    % VAF
+    VAF(k) = 100 * (1 - norm(X - Xhat, 'fro')^2 / norm(X, 'fro')^2);
+end
+
+% Pick first k with VAF >= threshold
+optimalK = find(VAF >= vafThreshold, 1, 'first');
+if isempty(optimalK)
+    optimalK = maxSyn;
+end
+
+fprintf('VAF by synergy count:\n');
+disp(table((1:maxSyn)', VAF, 'VariableNames', {'Synergies','VAF'}));
+fprintf('Chosen number of synergies: %d\n', optimalK);
+
+Wopt = Wcell{optimalK};   % muscles x k
+Hopt = Hcell{optimalK};   % k x time
+
+%% ---------------------------
+% Plot VAF curve
+% ---------------------------
+figure('Name','VAF Curve','Color','w');
+plot(1:maxSyn, VAF, '-o', 'LineWidth', 1.5, 'MarkerSize', 7);
+xlabel('Number of synergies');
+ylabel('VAF (%)');
+title('NNMF Variance Accounted For');
+grid on;
+xlim([1 maxSyn]);
+
+%% ---------------------------
+% Plot synergy weights
+% ---------------------------
+figure('Name','Synergy Weights','Color','w');
+for k = 1:optimalK
+    subplot(optimalK,1,k);
+    bar(Wopt(:,k));
+    set(gca, 'XTick', 1:nMuscles, 'XTickLabel', muscleNames);
+    ylabel(sprintf('Syn %d', k));
+    ylim([0 max(Wopt(:))*1.15]);
+end
+xlabel('Muscle');
+
+%% ---------------------------
+% Plot synergy activations
+% ---------------------------
+figure('Name','Synergy Activations','Color','w');
+for k = 1:optimalK
+    subplot(optimalK,1,k);
+    plot(linspace(0,100,nNorm), Hopt(k,:), 'LineWidth', 1.8);
+    xlim([0 100]);
+    ylabel(sprintf('Syn %d', k));
+    if k == 1
+        title('Synergy Activation Profiles');
+    end
+end
+xlabel('% Gait Cycle');
+
+%% ---------------------------
+% Save results
+% ---------------------------
+results.ensembleEMG = ensembleEMG;
+results.cyclesUsed = GCuse.GaitCycleNumber;
+results.cycleTimes = GCuse(:, {'InitialTime','FinalTime'});
+results.VAF = VAF;
+results.optimalK = optimalK;
+results.W = Wopt;
+results.H = Hopt;
+results.muscleNames = muscleNames;
+
+save('synergy_results_21_93.mat', 'results');
