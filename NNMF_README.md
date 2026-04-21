@@ -1,4 +1,4 @@
-# ⚡ EMG Muscle Synergy Analysis (NNMF)
+# EMG Muscle Synergy Analysis (NNMF)
 
 ![MATLAB](https://img.shields.io/badge/MATLAB-Signal%20Processing-blue)
 ![Research](https://img.shields.io/badge/Domain-Stroke%20Rehab-green)
