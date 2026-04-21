@@ -39,8 +39,8 @@ V  ≈  W  ×  H
 | Matrix | Name | Meaning |
 |--------|------|---------|
 | `V` | Input (101 × 7) | Ensemble-averaged EMG — time × muscles |
-| `W` | Synergy timing | When each synergy fires during the gait cycle |
-| `H` | Muscle weights | Which muscles contribute to each synergy |
+| `H` | Synergy timing | When each synergy fires during the gait cycle |
+| `W` | Muscle weights | Which muscles contribute to each synergy |
 
 ### VAF threshold
 
