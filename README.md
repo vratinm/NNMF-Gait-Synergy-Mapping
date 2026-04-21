@@ -74,16 +74,8 @@ VAF = 100 × ( 1 - ‖V - W×H‖² / ‖V‖² )  >  90%
 
 ---
 
-## Output
+## Output TBD
 
-Results stored in `NNMFresults.(condition).(participant).Paretic`:
-
-| Field | Contents |
-|-------|----------|
-| `weightL{m}` | Synergy timing matrix W for m synergies |
-| `activL{m}` | Muscle activation matrix H for m synergies |
-| `VAF{m}` | Variance accounted for at m synergies |
-| `optimalP` | First m where VAF > 90% |
 
 ---
 
