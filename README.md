@@ -74,7 +74,7 @@ VAF = 100 × ( 1 - ‖V - W×H‖² / ‖V‖² )  >  90%
 
 ---
 
-## Output from EMG (code found within 'NNMF with EMG Graphs'
+## Output from EMG (code found within 'NNMF with EMG Graphs')
 
 <img width="890" height="572" alt="Screenshot 2026-04-21 at 3 00 39 PM" src="https://github.com/user-attachments/assets/57359fc3-0d3f-4ef2-90d0-22e609b7e916" />
 
