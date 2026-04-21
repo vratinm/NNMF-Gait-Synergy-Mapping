@@ -1,5 +1,22 @@
-# New NNMF Model
-According to Rabbi et al. 2020, "Non-negative matrix factorisation is the best factorisation method for identifying muscle synergies in dynamic tasks with different levels of muscle contraction."
+# EMG Muscle Synergy Analysis (NNMF)
+A MATLAB pipeline for processing EMG signals and extracting muscle synergies in stroke rehabilitation research.
+
+What It Does
+Takes raw leg muscle electrical recordings from stroke patients during walking, cleans them up, and uses Non-Negative Matrix Factorization (NNMF) to find how many coordinated muscle patterns (synergies) a patient uses. Fewer synergies = more simplified motor control, often indicating greater stroke severity.
+
+Raw EMG → Filter & Clean → Ensemble Average → Label P/NP → NNMF → Synergy Count
+
+StageWhat HappensFilterBandpass (20–500 Hz) → Demean → Rectify → Envelope (10 Hz LP) → NormalizeScreenKeeps only participants with valid, NaN-free EMG dataEnsembleResamples each stride to 101 points, averages across all stridesLabelRenames muscles as Paretic (P) or Non-Paretic (NP) based on affected sideNNMFDecomposes 7-muscle matrix; finds minimum synergies for ≥90% VAF
+
+Key Concepts
+NNMF decomposes the EMG matrix V into:
+
+W — synergy timing patterns (when each synergy fires)
+H — muscle weightings (which muscles belong to each synergy)
+
+V ≈ W × H
+VAF (Variance Accounted For) measures reconstruction quality. The script tests 1–7 synergies and picks the lowest number that exceeds 90% VAF.
+
 
 # syneRgies Model
 
