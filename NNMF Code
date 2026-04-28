@@ -1,215 +1,249 @@
 %% =========================================================
-%  EMG FILE IMPORT — Excel (.xlsx / .xls)
-%  Expected columns: Time, L_VM, R_VM, L_RF, R_RF, L_BF,
-%  R_BF, L_SemiT, R_SemiT, L_GastrocL, R_GastrocL,
-%  L_TA, R_TA, L_Sol, R_Sol
+%  EMG MUSCLE SYNERGY ANALYSIS — MERGED PIPELINE
+%
+%  Stage 1:
+%    - Loads EMG + GC times via file picker
+%    - Extracts gait cycles (or all valid)
+%    - Normalises each stride to 101 points
+%    - Builds ensembleEMG via proper stride averaging
+%
+%  Stage 2:
+%    - Filters raw EMG (bandpass, rectify, envelope)
+%    - Runs NNMF on ensembleEMG from Stage 1
+%    - Generates Figures 1–4 using ensembleEMG as meanEMG
 % ==========================================================
 
-% --- USER SETTINGS (edit these) ---------------------------
-excelFile      = '';   % Leave empty to use file picker
-gcFile         = '';   % Leave empty to use file picker
-EMG.frequency  = 2000; % Sampling rate in Hz
-pareticLimb    = 1;    % 1 = Left limb is paretic, 2 = Right
+clear; clc; close all;
+
+%% ----------------------------------------------------------
+%  USER SETTINGS
+% ----------------------------------------------------------
+EMG_frequency  = 2000;  % Sampling rate in Hz
+pareticLimb    = 1;     % 1 = Left limb paretic, 2 = Right
 participantID  = 'P01';
 conditionID    = 'FBOff_0001';
+
+% Gait cycles to use (set empty [] to use all valid cycles)
+selectedCycles = 21:93;
+
+% Right limb muscle columns (must match Excel headers exactly)
+muscleCols  = {'R_VM','R_RF','R_BF','R_SemiT','R_GastrocL','R_TA','R_Sol'};
+muscleNames = {'VM','RF','BF','SemiT','GastrocL','TA','Sol'};
+
+nNorm        = 101;   % points per normalised gait cycle
+maxSyn       = 7;     % max synergies to test
+vafThreshold = 90;    % % VAF threshold
+nReplicates  = 100;   % NNMF random restarts
+rng default;
+
+%% ----------------------------------------------------------
+%  FILE PICKERS
 % ----------------------------------------------------------
+[emgName, emgPath] = uigetfile({'*.xlsx;*.xls','Excel Files'}, ...
+    'Select EMG Excel File');
+if isequal(emgName,0); error('No EMG file selected.'); end
+excelFile = fullfile(emgPath, emgName);
+fprintf('EMG file: %s\n', excelFile);
 
-% --- Pick EMG file ----------------------------------------
-if isempty(excelFile)
-    [fileName, filePath] = uigetfile({'*.xlsx;*.xls','Excel Files'}, ...
-        'Select EMG Excel File');
-    if isequal(fileName,0); error('No file selected.'); end
-    excelFile = fullfile(filePath, fileName);
-end
-fprintf('Using EMG file: %s\n', excelFile);
+[gcName, gcPath] = uigetfile({'*.xlsx;*.xls','Excel Files'}, ...
+    'Select Gait Cycle Times File');
+if isequal(gcName,0); error('No GC file selected.'); end
+gcFile = fullfile(gcPath, gcName);
+fprintf('GC file:  %s\n', gcFile);
 
-% --- Pick Gait Cycle times file ---------------------------
-if isempty(gcFile)
-    [gcFileName, gcFilePath] = uigetfile({'*.xlsx;*.xls','Excel Files'}, ...
-        'Select Gait Cycle Times File (cancel to skip Figure 4)');
-    if isequal(gcFileName, 0)
-        warning('No GC file selected — Figure 4 will be skipped.');
-        gcFile = '';
-    else
-        gcFile = fullfile(gcFilePath, gcFileName);
-    end
-end
-if ~isempty(gcFile)
-    fprintf('Using GC times file: %s\n', gcFile);
-end
-
-%% =========================================================
-%  READ EMG DATA
-% ==========================================================
-
+%% ----------------------------------------------------------
+%  STAGE 1 — LOAD EMG RAW DATA
+% ----------------------------------------------------------
 opts = detectImportOptions(excelFile);
 opts.VariableNamingRule = 'preserve';
-rawData = readtable(excelFile, opts);
-
-EMG.time   = rawData.Time;
-EMG.labels = {'L_VM','R_VM','L_RF','R_RF','L_BF','R_BF', ...
-               'L_SemiT','R_SemiT','L_GastrocL','R_GastrocL', ...
-               'L_TA','R_TA','L_Sol','R_Sol'};
-
-nCh      = numel(EMG.labels);
+rawData  = readtable(excelFile, opts);
+timeEMG  = rawData.Time;
 nSamples = height(rawData);
-EMG.channel_data = zeros(nCh, nSamples);
+
+% All 14 channel labels
+EMG_allLabels = {'L_VM','R_VM','L_RF','R_RF','L_BF','R_BF', ...
+                 'L_SemiT','R_SemiT','L_GastrocL','R_GastrocL', ...
+                 'L_TA','R_TA','L_Sol','R_Sol'};
+nCh = numel(EMG_allLabels);
+channel_data = zeros(nCh, nSamples);
 for c = 1:nCh
-    EMG.channel_data(c,:) = rawData.(EMG.labels{c})';
+    channel_data(c,:) = rawData.(EMG_allLabels{c})';
 end
 fprintf('Loaded %d channels x %d samples\n', nCh, nSamples);
 
-nameMap = containers.Map( ...
-    {'L_VM','L_RF','L_BF','L_SemiT','L_GastrocL','L_TA','L_Sol', ...
-     'R_VM','R_RF','R_BF','R_SemiT','R_GastrocL','R_TA','R_Sol'}, ...
-    {'LVM', 'LRF', 'LBF', 'LST',   'LLG',       'LTA','LSO', ...
-     'RVM', 'RRF', 'RBF', 'RST',   'RLG',       'RTA','RSO'});
-EMG.names = cellfun(@(x) nameMap(x), EMG.labels, 'UniformOutput', false);
-
-Data.(participantID).(conditionID).EMG.channel_data = EMG.channel_data;
-Data.(participantID).(conditionID).EMG.names        = EMG.names;
-Data.(participantID).(conditionID).EMG.frequency    = EMG.frequency;
-Data.(participantID).(conditionID).Demographics.PareticLimb = pareticLimb;
-
-%% =========================================================
-%  DATA FILTERING
-% ==========================================================
-
-EMG.filtered = zeros(size(EMG.channel_data));
-
-for i = 1:length(EMG.labels)
-    if mean(EMG.channel_data(i,:)) == 0; continue; end
-    EMG.filtered(i,:) = fft_bandpass(EMG.channel_data(i,:), EMG.frequency, 20, 500);
-    EMG.filtered(i,:) = EMG.filtered(i,:) - mean(EMG.filtered(i,:));
-    EMG.filtered(i,:) = abs(EMG.filtered(i,:));
-    EMG.filtered(i,:) = fft_bandpass(EMG.filtered(i,:), EMG.frequency, 0, 10);
-    mx = max(EMG.filtered(i,:));
+%% ----------------------------------------------------------
+%  STAGE 1 — FILTER RAW EMG  (toolbox-free)
+% ----------------------------------------------------------
+filtered = zeros(size(channel_data));
+for i = 1:nCh
+    if mean(channel_data(i,:)) == 0; continue; end
+    filtered(i,:) = fft_bandpass(channel_data(i,:), EMG_frequency, 20, 500);
+    filtered(i,:) = filtered(i,:) - mean(filtered(i,:));
+    filtered(i,:) = abs(filtered(i,:));
+    filtered(i,:) = fft_bandpass(filtered(i,:), EMG_frequency, 0, 10);
+    mx = max(filtered(i,:));
     if mx > 0
-        EMG.filtered(i,:) = EMG.filtered(i,:) ./ mx;
+        filtered(i,:) = filtered(i,:) ./ mx;
     end
 end
 
-%% =========================================================
-%  IDENTIFY PARTICIPANTS WITH VALID EMG DATA
-% ==========================================================
+%% ----------------------------------------------------------
+%  STAGE 1 — LOAD GAIT CYCLE TIMES
+%  Handles starred entries (*1.1505) and filters to EMG window
+% ----------------------------------------------------------
+GC = readtable(gcFile, 'TextType','string');
+GC.Properties.VariableNames = matlab.lang.makeValidName(GC.Properties.VariableNames);
 
-participants    = fieldnames(Data);
-EMGparticipants = [];
+% Strip asterisks from starred entries
+GC.GaitCycleNumber = str2double(erase(string(GC.GaitCycleNumber), '*'));
+GC.InitialTime     = str2double(erase(string(GC.InitialTime),     '*'));
+GC.FinalTime       = str2double(erase(string(GC.FinalTime),       '*'));
 
-for i = 1:numel(participants)
-    condFields = fieldnames(Data.(participants{i}));
-    for k = 1:numel(condFields)
-        if isfield(Data.(participants{i}).(condFields{k}), 'EMG')
-            if sum(sum(isnan(Data.(participants{i}).(condFields{k}).EMG.channel_data))) == 0
-                EMGparticipants = [EMGparticipants; i];
-                break;
-            end
-        end
-    end
-end
-fprintf('Found %d participant(s) with valid EMG data.\n', numel(EMGparticipants));
+% Remove invalid rows
+GC = GC(~isnan(GC.GaitCycleNumber) & ~isnan(GC.InitialTime) & ~isnan(GC.FinalTime), :);
 
-%% =========================================================
-%  BUILD ENSEMBLE AVERAGE MATRICES  (paretic / non-paretic)
-% ==========================================================
+% Keep only cycles fully inside EMG time window
+emgStart = min(timeEMG);
+emgEnd   = max(timeEMG);
+GCvalid  = GC(GC.InitialTime >= emgStart & GC.FinalTime <= emgEnd, :);
 
-EMG_Paretic_labels    = {'PVM','PRF','PBF','PST','PTA','PSO','PLG'};
-EMG_NonParetic_labels = {'NPVM','NPRF','NPBF','NPST','NPTA','NPSO','NPLG'};
-
-leftIdx  = contains(EMG.labels, 'L_');
-rightIdx = contains(EMG.labels, 'R_');
-
-if pareticLimb == 1
-    pareticIdx    = leftIdx;
-    nonPareticIdx = rightIdx;
+if isempty(selectedCycles)
+    GCuse = GCvalid;
 else
-    pareticIdx    = rightIdx;
-    nonPareticIdx = leftIdx;
+    GCuse = GCvalid(ismember(GCvalid.GaitCycleNumber, selectedCycles), :);
 end
 
-for i = 1:length(EMGparticipants)
+if isempty(GCuse)
+    error('No requested gait cycles fall inside the EMG recording window.');
+end
+fprintf('Using %d gait cycles (cycles %d to %d)\n', height(GCuse), ...
+    min(GCuse.GaitCycleNumber), max(GCuse.GaitCycleNumber));
 
-    subj = participants{EMGparticipants(i)};
+%% ----------------------------------------------------------
+%  STAGE 1 — EXTRACT & NORMALISE EACH STRIDE
+%  Uses filtered paretic channels only
+% ----------------------------------------------------------
+nMuscles = numel(muscleCols);
+nCycles  = height(GCuse);
 
-    pareticResampled    = zeros(7, 101);
-    nonPareticResampled = zeros(7, 101);
+% Find row indices of paretic muscle channels in EMG_allLabels
+muscleIdx = cellfun(@(m) find(strcmp(EMG_allLabels, m)), muscleCols);
 
-    pCols  = find(pareticIdx);
-    npCols = find(nonPareticIdx);
+cyclesNorm = nan(nNorm, nMuscles, nCycles);
 
-    origAxis   = linspace(0, 1, nSamples);
-    targetAxis = linspace(0, 1, 101);
+for cyc = 1:nCycles
+    t0  = GCuse.InitialTime(cyc);
+    t1  = GCuse.FinalTime(cyc);
+    idx = timeEMG >= t0 & timeEMG <= t1;
 
-    for ch = 1:7
-        pareticResampled(ch,:)    = interp1(origAxis, EMG.filtered(pCols(ch),:),  targetAxis, 'pchip');
-        nonPareticResampled(ch,:) = interp1(origAxis, EMG.filtered(npCols(ch),:), targetAxis, 'pchip');
+    if nnz(idx) < 5
+        warning('Skipping cycle %d: too few EMG points.', GCuse.GaitCycleNumber(cyc));
+        continue;
     end
 
-    pareticResampled    = max(0, min(1, pareticResampled));
-    nonPareticResampled = max(0, min(1, nonPareticResampled));
+    thisT = timeEMG(idx);
+    thisT = thisT - thisT(1);   % local time starting at 0
 
-    Paretic_EMGTable.SSS.(subj).table = ...
-        array2table(pareticResampled', 'VariableNames', EMG_Paretic_labels);
+    for mu = 1:nMuscles
+        sig        = filtered(muscleIdx(mu), idx)';   % column vector
+        thisTlocal = thisT(:);
 
-    NonParetic_EMGTable.SSS.(subj).table = ...
-        array2table(nonPareticResampled', 'VariableNames', EMG_NonParetic_labels);
+        good       = ~isnan(sig) & ~isnan(thisTlocal);
+        sig        = sig(good);
+        thisTlocal = thisTlocal(good);
 
-    fprintf('Built EMG tables for %s  [101 x 7]\n', subj);
+        if numel(sig) < 5; continue; end
+
+        thisTlocal = thisTlocal / thisTlocal(end);    % normalise to 0..1
+        tq         = linspace(0, 1, nNorm)';
+        cyclesNorm(:,mu,cyc) = interp1(thisTlocal, sig, tq, 'linear','extrap');
+    end
 end
 
-%% =========================================================
-%  NNMF
-% ==========================================================
+% Remove entirely-NaN cycles
+keepCycles = squeeze(any(any(~isnan(cyclesNorm),1),2));
+cyclesNorm = cyclesNorm(:,:,keepCycles);
+GCuse      = GCuse(keepCycles,:);
+nCycles    = height(GCuse);
+fprintf('Retained %d valid gait cycles.\n', nCycles);
 
+% Normalise each muscle by its max across all retained cycles
+for mu = 1:nMuscles
+    temp   = cyclesNorm(:,mu,:);
+    maxVal = max(temp(:), [],'omitnan');
+    if ~isnan(maxVal) && maxVal > 0
+        cyclesNorm(:,mu,:) = cyclesNorm(:,mu,:) ./ maxVal;
+    end
+end
+
+%% ----------------------------------------------------------
+%  STAGE 1 — ENSEMBLE AVERAGE
+%  meanEMG: 101 x 7  (time x muscles)
+% ----------------------------------------------------------
+ensembleEMG = mean(cyclesNorm, 3, 'omitnan');
+ensembleEMG(ensembleEMG < 0) = 0;   % clip tiny negatives
+
+% This is the meanEMG used throughout all figures
+meanEMG = ensembleEMG;
+
+fprintf('Ensemble EMG built: %d timepoints x %d muscles\n', ...
+    size(meanEMG,1), size(meanEMG,2));
+
+%% ----------------------------------------------------------
+%  STAGE 2 — NNMF ON ensembleEMG
+%  V = meanEMG (101 x 7), toolbox-free custom_nnmf
+% ----------------------------------------------------------
 clear NNMFresults
 rng default
 
-for i = 1:numel(EMGparticipants)
+subj  = participantID;
+found = 0;
 
-    subj  = participants{EMGparticipants(i)};
-    found = 0;
+V = meanEMG;
+V(~isfinite(V)) = 0;
+V(V < 0)        = 0;
 
-    V = table2array(Paretic_EMGTable.SSS.(subj).table);
-    V(~isfinite(V)) = 0;
-    V(V < 0)        = 0;
+fprintf('\nParticipant: %s  |  V size: %d x %d\n', subj, size(V,1), size(V,2));
 
-    fprintf('\nParticipant: %s  |  V size: %d x %d\n', subj, size(V,1), size(V,2));
+VAFvals = nan(1, maxSyn);
 
-    for m = 1:7
-        [W, H, rms_val] = custom_nnmf(V, m, 100);
-        Xhat = W * H;
+for m = 1:maxSyn
+    [W, H, rms_val] = custom_nnmf(V, m, nReplicates);
+    Xhat = W * H;
 
-        NNMFresults.SSS.(subj).Paretic.weightL{m}      = W;
-        NNMFresults.SSS.(subj).Paretic.activL{m}       = H;
-        NNMFresults.SSS.(subj).Paretic.rmsL(m)         = rms_val;
-        NNMFresults.SSS.(subj).Paretic.reconstructP{m} = Xhat;
+    NNMFresults.(subj).weightL{m}      = W;
+    NNMFresults.(subj).activL{m}       = H;
+    NNMFresults.(subj).rmsL(m)         = rms_val;
+    NNMFresults.(subj).reconstructP{m} = Xhat;
 
-        sse = norm(V - Xhat, 'fro')^2;
-        sst = norm(V,        'fro')^2;
-        NNMFresults.SSS.(subj).Paretic.VAF(m) = 100 * (1 - sse/sst);
+    sse = norm(V - Xhat,'fro')^2;
+    sst = norm(V,       'fro')^2;
+    VAFvals(m) = 100 * (1 - sse/sst);
 
-        fprintf('  m=%d  VAF=%.1f%%\n', m, NNMFresults.SSS.(subj).Paretic.VAF(m));
+    fprintf('  m=%d  VAF=%.1f%%\n', m, VAFvals(m));
 
-        if NNMFresults.SSS.(subj).Paretic.VAF(m) > 90 && found == 0
-            found = 1;
-            NNMFresults.SSS.(subj).Paretic.optimalP = m;
-            fprintf('  --> Optimal synergies = %d\n', m);
-        end
-    end
-
-    if found == 0
-        NNMFresults.SSS.(subj).Paretic.optimalP = 7;
-        fprintf('  --> VAF never exceeded 90%%, using 7 synergies\n');
+    if VAFvals(m) >= vafThreshold && found == 0
+        found = 1;
+        NNMFresults.(subj).optimalP = m;
+        fprintf('  --> Optimal synergies = %d\n', m);
     end
 end
 
-%% =========================================================
-%  FIGURES 1–3  (white background)
-% ==========================================================
+if found == 0
+    NNMFresults.(subj).optimalP = maxSyn;
+    fprintf('  --> VAF never reached %.0f%%, using %d synergies\n', vafThreshold, maxSyn);
+end
 
-muscleLabels = {'VM','RF','BF','ST','TA','SO','LG'};
-gaitPct      = 0:100;
+NNMFresults.(subj).VAF = VAFvals;
 
+optM  = NNMFresults.(subj).optimalP;
+W_opt = NNMFresults.(subj).weightL{optM};
+H_opt = NNMFresults.(subj).activL{optM};
+
+%% ----------------------------------------------------------
+%  FIGURES
+% ----------------------------------------------------------
+gaitPct   = 0:100;
 barColors = [0.122 0.306 0.471;
              0.776 0.145 0.188;
              0.180 0.459 0.071;
@@ -218,292 +252,193 @@ barColors = [0.122 0.306 0.471;
              0.000 0.565 0.565;
              0.600 0.600 0.600];
 
-for i = 1:numel(EMGparticipants)
+%% ── Figure 1: VAF curve ─────────────────────────────────
+figure('Name', sprintf('%s — VAF Curve', subj), 'NumberTitle','off', ...
+       'Color','w', 'Position',[100 500 500 380]);
 
-    subj    = participants{EMGparticipants(i)};
-    optM    = NNMFresults.SSS.(subj).Paretic.optimalP;
-    VAFvals = NNMFresults.SSS.(subj).Paretic.VAF;
-    W_opt   = NNMFresults.SSS.(subj).Paretic.weightL{optM};
-    H_opt   = NNMFresults.SSS.(subj).Paretic.activL{optM};
+plot(1:maxSyn, VAFvals, 'o-', 'LineWidth',2, 'MarkerSize',7, ...
+     'Color',[0.122 0.306 0.471], 'MarkerFaceColor',[0.122 0.306 0.471]);
+yline(vafThreshold, '--', sprintf('%.0f%% threshold', vafThreshold), ...
+      'LineWidth',1.5, 'Color',[0.776 0.145 0.188], ...
+      'LabelHorizontalAlignment','left');
+xline(optM, ':', sprintf('Optimal = %d', optM), 'LineWidth',1.5, ...
+      'Color',[0.180 0.459 0.071], 'LabelVerticalAlignment','bottom');
+xlabel('Number of Synergies');
+ylabel('VAF (%)');
+title(sprintf('%s — Variance Accounted For', subj), 'FontWeight','bold','Color','k');
+xlim([0.5 maxSyn+0.5]);  ylim([0 105]);
+xticks(1:maxSyn);
+box off;
+set(gca,'Color','w','XColor','k','YColor','k','FontSize',11);
 
-    % ── Figure 1: VAF curve ───────────────────────────────
-    figure('Name', sprintf('%s — VAF Curve', subj), 'NumberTitle','off', ...
-           'Color','w', 'Position',[100 500 500 380]);
+%% ── Figure 2: Synergy weights ────────────────────────────
+H_norm = H_opt ./ max(sum(H_opt,2), 1e-10);
 
-    plot(1:7, VAFvals, 'o-', 'LineWidth',2, 'MarkerSize',7, ...
-         'Color',[0.122 0.306 0.471], 'MarkerFaceColor',[0.122 0.306 0.471]);
-    yline(90, '--', '90% threshold', 'LineWidth',1.5, ...
-          'Color',[0.776 0.145 0.188], 'LabelHorizontalAlignment','left');
-    xline(optM, ':', sprintf('Optimal = %d', optM), 'LineWidth',1.5, ...
-          'Color',[0.180 0.459 0.071], 'LabelVerticalAlignment','bottom');
-    xlabel('Number of Synergies');
-    ylabel('VAF (%)');
-    title(sprintf('%s — Variance Accounted For', subj), 'FontWeight','bold','Color','k');
-    xlim([0.5 7.5]);  ylim([0 105]);
-    xticks(1:7);      yticks(0:10:100);
-    grid off;  box off;
-    set(gca, 'FontSize',11, 'Color','w', 'XColor','k', 'YColor','k');
+figure('Name', sprintf('%s — Synergy Weights', subj), 'NumberTitle','off', ...
+       'Color','w', 'Position',[100 80 160*optM 320]);
 
-    % ── Figure 2: Synergy weights ─────────────────────────
-    H_norm = H_opt ./ max(sum(H_opt, 2), 1e-10);
-    figure('Name', sprintf('%s — Synergy Weights', subj), 'NumberTitle','off', ...
-           'Color','w', 'Position',[100 80 160*optM 320]);
-    for s = 1:optM
-        subplot(1, optM, s);
-        bar(1:7, H_norm(s,:), 'FaceColor', barColors(s,:), 'EdgeColor','none');
-        set(gca, 'XTick',1:7, 'XTickLabel', muscleLabels, ...
-                 'XTickLabelRotation',45, 'FontSize',10);
-        ylabel('Relative weight');
-        title(sprintf('Syn %d', s), 'FontWeight','bold', 'Color','k');
-        ylim([0 1]);
-        grid off;  box off;
-        set(gca, 'Color','w', 'XColor','k', 'YColor','k');
-        title(sprintf('Syn %d', s), 'FontWeight','bold', 'Color','k');
-        ylabel('Relative weight', 'Color','k');
+for s = 1:optM
+    subplot(1, optM, s);
+    bar(1:nMuscles, H_norm(s,:), 'FaceColor', barColors(s,:), 'EdgeColor','none');
+    set(gca, 'XTick',1:nMuscles, 'XTickLabel', muscleNames, ...
+             'XTickLabelRotation',45, 'FontSize',10, ...
+             'Color','w', 'XColor','k', 'YColor','k');
+    ylabel('Relative weight','Color','k');
+    title(sprintf('Syn %d', s), 'FontWeight','bold','Color','k');
+    ylim([0 1]);
+    box off;
+end
+sgtitle(sprintf('%s — Muscle Weights per Synergy (H matrix)', subj), ...
+        'FontWeight','bold','FontSize',12,'Color','k');
+
+%% ── Figure 3: Activation profiles ───────────────────────
+% Re-run NNMF on meanEMG for W_mean so profiles are clean
+V_mean = meanEMG;
+V_mean(~isfinite(V_mean)) = 0;
+V_mean(V_mean < 0)        = 0;
+
+[W_mean, H_mean, ~] = custom_nnmf(V_mean, optM, nReplicates);
+
+figure('Name', sprintf('%s — Activation Profiles', subj), 'NumberTitle','off', ...
+       'Color','w', 'Position',[650 80 420 120*optM]);
+
+for s = 1:optM
+    subplot(optM, 1, s);
+    set(gca,'Color','w','XColor','k','YColor','k');
+    hold on;
+
+    w_col = W_mean(:,s);
+    w_col = (w_col - min(w_col)) / max(max(w_col - min(w_col)), 1e-10);
+
+    fill([gaitPct, fliplr(gaitPct)], [w_col', zeros(1,nNorm)], ...
+         barColors(s,:), 'FaceAlpha',0.25, 'EdgeColor','none');
+    plot(gaitPct, w_col, '-', 'LineWidth',2, 'Color', barColors(s,:));
+
+    ylabel(sprintf('Syn %d', s), 'Color','k');
+    ylim([0 1.1]);  xlim([0 100]);
+    if s == optM
+        xlabel('Gait cycle (%)','Color','k');
+    else
+        set(gca,'XTickLabel',[]);
     end
-    sgtitle(sprintf('%s — Muscle Weights per Synergy (H matrix)', subj), ...
-            'FontWeight','bold', 'FontSize',12, 'Color','k');
-  
+    box off;
+    set(gca,'FontSize',10);
+end
+sgtitle(sprintf('%s — Synergy Activation Profiles (W matrix)', subj), ...
+        'FontWeight','bold','FontSize',12,'Color','k');
 
-    % ── Figure 3: Activation profiles ────────────────────
-    % NOTE: drawn after Figure 4 block computes W_mean so
-    % profiles reflect one clean normalised gait cycle.
-    % A placeholder message is shown if GC file not loaded.
-    if isempty(gcFile)
-        figure('Name', sprintf('%s — Activation Profiles', subj), 'NumberTitle','off', ...
-               'Color','w', 'Position',[650 80 420 120*optM]);
-        text(0.5, 0.5, {'Activation profiles require GC times file.', ...
-             'Re-run with GC file selected.'}, ...
-             'HorizontalAlignment','center','FontSize',11, ...
-             'Color',[0.4 0.4 0.4],'Units','normalized');
-        axis off;
-        sgtitle(sprintf('%s — Synergy Activation Profiles (W matrix)', subj, 'Color','k'), ...
-                'FontWeight','bold','FontSize',12, 'Color','k');
+%% ── Figure 4: Mean EMG + NNMF reconstruction ────────────
+% meanEMG is already the EMGProper_v2 ensemble — normalise per muscle
+meanEMG_norm = meanEMG;
+for mu = 1:nMuscles
+    mn = min(meanEMG_norm(:,mu));
+    mx = max(meanEMG_norm(:,mu));
+    if (mx - mn) > 0
+        meanEMG_norm(:,mu) = (meanEMG_norm(:,mu) - mn) ./ (mx - mn);
     end
-    % Actual profiles drawn below inside the gcFile block using W_mean.
-
 end
 
-%% =========================================================
-%  FIGURE 4 — Mean EMG + NNMF reconstruction per muscle
-%
-%  Both curves are computed from the stride-averaged mean,
-%  normalised to 0-1, so they sit on the same scale.
-%  Layout:  4 rows x 2 cols (7 muscles + summary panel)
-%  Style:   dark background, red mean, white dashed NNMF
-% ==========================================================
-
-if isempty(gcFile)
-    fprintf('\nSkipping Figure 4 — no GC times file selected.\n');
-else
-
-    % ── Load gait cycle times ──────────────────────────────
-    gcOpts = detectImportOptions(gcFile);
-    gcOpts.VariableNamingRule = 'preserve';
-    gcTable  = readtable(gcFile, gcOpts);
-    gcStart  = gcTable.("Initial Time");
-    gcEnd    = gcTable.("Final Time");
-
-    valid   = isfinite(gcStart) & isfinite(gcEnd) & (gcEnd > gcStart);
-    gcStart = gcStart(valid);
-    gcEnd   = gcEnd(valid);
-    nCycles = numel(gcStart);
-    fprintf('Loaded %d valid gait cycles\n', nCycles);
-
-    pCols = find(pareticIdx);
-
-    % ── Slice and resample each stride to 101 points ───────
-    allStrides = NaN(nCycles, 101, 7);
-
-    for cyc = 1:nCycles
-        idx = find(EMG.time >= gcStart(cyc) & EMG.time <= gcEnd(cyc));
-        if numel(idx) < 5; continue; end
-        origAxis   = linspace(0, 1, numel(idx));
-        targetAxis = linspace(0, 1, 101);
-        for mu = 1:7
-            sig = EMG.filtered(pCols(mu), idx);
-            allStrides(cyc,:,mu) = interp1(origAxis, sig, targetAxis, 'pchip');
-        end
+% NNMF reconstruction of normalised mean, also normalised
+Xhat_mean = W_mean * H_mean;
+for mu = 1:nMuscles
+    mn = min(Xhat_mean(:,mu));
+    mx = max(Xhat_mean(:,mu));
+    if (mx - mn) > 0
+        Xhat_mean(:,mu) = (Xhat_mean(:,mu) - mn) ./ (mx - mn);
     end
-    allStrides = max(0, min(1, allStrides));
+end
 
-    % ── Mean across strides: 101 x 7 ───────────────────────
-    meanEMG = squeeze(mean(allStrides, 1, 'omitnan'));
+figure('Name', sprintf('%s — EMG Mean + Reconstruction', subj), ...
+       'NumberTitle','off', 'Color','w', 'Position',[80 60 1000 760]);
 
-    % ── Normalise mean per muscle to 0-1 ───────────────────
-    for mu = 1:7
-        mn = min(meanEMG(:,mu));
-        mx = max(meanEMG(:,mu));
-        if (mx - mn) > 0
-            meanEMG(:,mu) = (meanEMG(:,mu) - mn) ./ (mx - mn);
-        end
+annotation('textbox', [0 0.965 1 0.035], ...
+    'String',  sprintf('Trial: %s  |  Cycles %d–%d  |  n=%d strides', ...
+                       subj, min(GCuse.GaitCycleNumber), ...
+                       max(GCuse.GaitCycleNumber), nCycles), ...
+    'Color',               'k', ...
+    'FontSize',            11, ...
+    'FontWeight',          'bold', ...
+    'HorizontalAlignment', 'center', ...
+    'EdgeColor',           'none', ...
+    'BackgroundColor',     'none');
+
+meanCol  = [0.85  0.10  0.10];   % red
+reconCol = [0.10  0.10  0.10];   % black dashed
+
+for mu = 1:nMuscles
+    ax = subplot(4, 2, mu);
+    set(ax, 'Color','w', 'XColor','k', 'YColor','k', ...
+            'Box','on', 'XGrid','off', 'YGrid','off', ...
+            'FontSize',9, 'LineWidth',0.5);
+    hold on;
+
+    plot(0:100, meanEMG_norm(:,mu), '-',  'Color', meanCol,  'LineWidth',2.0);
+    plot(0:100, Xhat_mean(:,mu),    '--', 'Color', reconCol, 'LineWidth',1.5);
+
+    title(muscleNames{mu}, 'Color','k', 'FontWeight','bold', 'FontSize',10);
+    xlim([0 100]);
+    ylim([-0.05 1.10]);
+    ylabel('Amplitude','Color','k','FontSize',8);
+
+    if mu >= 6
+        xlabel('Gait cycle (%)','Color','k','FontSize',8);
+    else
+        set(ax,'XTickLabel',[]);
     end
+    ax.XAxis.TickLabelColor = 'k';
+    ax.YAxis.TickLabelColor = 'k';
+end
 
-    nValid = sum(~any(isnan(squeeze(allStrides(:,:,1))), 2));
+% Summary panel
+ax8 = subplot(4,2,8);
+set(ax8,'Color','w','XColor','none','YColor','none','Box','off');
+axis off;
 
-    % ── Colour palette ──────────────────────────────────────
-    darkBg  = [1.00  1.00  1.00];
-    axBg    = [1.00  1.00  1.00];
-    meanCol = [0.85  0.10  0.10];
-    reconCol= [0.00  0.00  0.00];
-    gridCol = [0.85  0.85  0.85];
-    textCol = [0.10  0.10  0.10];
+text(0.5,0.82, sprintf('Optimal synergies: %d', optM), ...
+     'HorizontalAlignment','center','FontSize',11,'FontWeight','bold', ...
+     'Color',[0.10 0.40 0.70],'Units','normalized');
+text(0.5,0.65, sprintf('VAF at optimal: %.1f%%', VAFvals(optM)), ...
+     'HorizontalAlignment','center','FontSize',10, ...
+     'Color',[0.10 0.55 0.20],'Units','normalized');
+text(0.5,0.50, sprintf('Strides included: %d', nCycles), ...
+     'HorizontalAlignment','center','FontSize',9, ...
+     'Color','k','Units','normalized');
 
-    for i = 1:numel(EMGparticipants)
-
-        subj    = participants{EMGparticipants(i)};
-        optM    = NNMFresults.SSS.(subj).Paretic.optimalP;
-        VAFvals = NNMFresults.SSS.(subj).Paretic.VAF;
-
-        % ── Run NNMF on the stride mean directly ─────────────
-        % This ensures reconstruction is on the same data as meanEMG.
-        % meanEMG is already 0-1 normalised above.
-        V_mean = meanEMG;
-        V_mean(~isfinite(V_mean)) = 0;
-        V_mean(V_mean < 0)        = 0;
-
-        [W_mean, H_mean, ~] = custom_nnmf(V_mean, optM, 100);
-        Xhat_mean = W_mean * H_mean;   % 101 x 7
-
-        % ── Normalise reconstruction to 0-1 per muscle ───────
-        % Matches the scale of meanEMG exactly.
-        for mu = 1:7
-            mn = min(Xhat_mean(:,mu));
-            mx = max(Xhat_mean(:,mu));
-            if (mx - mn) > 0
-                Xhat_mean(:,mu) = (Xhat_mean(:,mu) - mn) ./ (mx - mn);
-            end
-        end
-
-        % ── Figure 3: Activation profiles from W_mean ────────
-        % W_mean columns are the synergy timing profiles computed
-        % from the stride-averaged mean — one clean gait cycle.
-        figure('Name', sprintf('%s — Activation Profiles', subj), ...
-               'NumberTitle','off', 'Color','w', ...
-               'Position',[650 80 420 120*optM]);
-
-        for s = 1:optM
-            subplot(optM, 1, s);
-            set(gca, 'Color','w', 'XColor','k', 'YColor','k');
-            hold on;
-            w_col = W_mean(:, s);
-            w_col = (w_col - min(w_col)) / max(max(w_col - min(w_col)), 1e-10);
-            fill([gaitPct, fliplr(gaitPct)], [w_col', zeros(1,101)], ...
-            barColors(s,:), 'FaceAlpha',0.25, 'EdgeColor','none');
-            plot(gaitPct, w_col, '-', 'LineWidth',2, 'Color', barColors(s,:));
-
-
-            ylabel(sprintf('Syn %d', s));
-            ylim([0 1.1]);  xlim([0 100]);
-           if s == optM; xlabel('Gait cycle (%)', 'Color','k'); 
-           else; set(gca,'XTickLabel',[]); 
-           end
-            grid off;  box off;
-            set(gca, 'Color','w', 'XColor','k', 'YColor','k');
-            ylabel(sprintf('Syn %d', s), 'Color','k');
-        end
-        sgtitle(sprintf('%s — Synergy Activation Profiles (W matrix)', subj), ...
-                'FontWeight','bold','FontSize',12, 'Color','k');
-
-        % ── Draw figure ───────────────────────────────────────
-        fig = figure('Name', sprintf('%s — EMG Mean + Reconstruction', subj), ...
-                     'NumberTitle','off', ...
-                     'Color', darkBg, ...
-                     'Position', [80 60 1000 760]);
-
-        annotation('textbox', [0 0.965 1 0.035], ...
-            'String',              sprintf('Trial: %s', subj), ...
-            'Color',               textCol, ...
-            'FontSize',            12, ...
-            'FontWeight',          'bold', ...
-            'HorizontalAlignment', 'center', ...
-            'EdgeColor',           'none', ...
-            'BackgroundColor',     'none');
-
-        for mu = 1:7
-            ax = subplot(4, 2, mu);
-            hold on;
-
-            set(ax, ...
-                'Color',          axBg, ...
-                'XColor',         textCol, ...
-                'YColor',         textCol, ...
-                'GridColor',      gridCol, ...
-                'MinorGridColor', gridCol, ...
-                'FontSize',       9, ...
-                'Box',            'on', ...
-                'XGrid',          'off', ...
-                'YGrid',          'off', ...
-                'GridAlpha',      0.3, ...
-                'LineWidth',      0.5);
-
-            % Mean — bright red solid
-            plot(0:100, meanEMG(:,mu), '-', ...
-                 'Color',     meanCol, ...
-                 'LineWidth', 2.0);
-
-            % NNMF reconstruction of mean — white dashed
-            plot(0:100, Xhat_mean(:,mu), '--', ...
-                 'Color',     [reconCol 0.9], ...
-                 'LineWidth', 1.5);
-
-            title(muscleLabels{mu}, ...
-                  'Color', textCol, 'FontWeight','bold', 'FontSize',10);
-            xlim([0 100]);
-            ylim([-0.05 1.10]);
-            ylabel('Amplitude', 'Color', textCol, 'FontSize', 8);
-
-            if mu >= 6
-                xlabel('Gait cycle (%)', 'Color', textCol, 'FontSize', 8);
-            else
-                set(ax, 'XTickLabel', []);
-            end
-
-            ax.XAxis.TickLabelColor = textCol;
-            ax.YAxis.TickLabelColor = textCol;
-        end
-
-        % ── Summary + legend panel ────────────────────────────
-        ax8 = subplot(4, 2, 8);
-        set(ax8, 'Color', axBg, 'XColor','none', 'YColor','none', 'Box','off');
-        axis off;
-
-        text(0.5, 0.82, sprintf('Optimal synergies: %d', optM), ...
-             'HorizontalAlignment','center','FontSize',11, ...
-             'FontWeight','bold','Color',[0.4 0.8 1.0],'Units','normalized');
-        text(0.5, 0.65, sprintf('VAF at optimal: %.1f%%', VAFvals(optM)), ...
-             'HorizontalAlignment','center','FontSize',10, ...
-             'Color',[0.4 1.0 0.5],'Units','normalized');
-        text(0.5, 0.50, sprintf('Strides included: %d', nValid), ...
-             'HorizontalAlignment','center','FontSize',9, ...
-             'Color',textCol,'Units','normalized');
-
-        axes(ax8);
-        hold on;
-        lx1 = 0.05; lx2 = 0.30;
-        plot([lx1 lx2], [0.22 0.22], '-',  'Color', meanCol,   'LineWidth',2.0);
-        plot([lx1 lx2], [0.08 0.08], '--', 'Color', reconCol,  'LineWidth',1.5);
-        text(lx2+0.05, 0.22, 'Mean EMG',            'Color',textCol,'FontSize',8,'Units','data');
-        text(lx2+0.05, 0.08, 'NNMF reconstruction', 'Color',textCol,'FontSize',8,'Units','data');
-        xlim([0 1]); ylim([0 1]);
-
-        set(fig, 'Units','normalized');
-
-    end % participant loop
-
-end % gcFile check
+axes(ax8); hold on;
+lx1 = 0.05; lx2 = 0.30;
+plot([lx1 lx2],[0.22 0.22],'-',  'Color',meanCol,  'LineWidth',2.0);
+plot([lx1 lx2],[0.08 0.08],'--', 'Color',reconCol, 'LineWidth',1.5);
+text(lx2+0.05,0.22,'Mean EMG',           'Color','k','FontSize',8,'Units','data');
+text(lx2+0.05,0.08,'NNMF reconstruction','Color','k','FontSize',8,'Units','data');
+xlim([0 1]); ylim([0 1]);
 
 fprintf('\nAll figures generated.\n');
 
-%% =========================================================
+%% ----------------------------------------------------------
+%  SAVE RESULTS
+% ----------------------------------------------------------
+results.ensembleEMG = ensembleEMG;
+results.meanEMG     = meanEMG_norm;
+results.cyclesUsed  = GCuse.GaitCycleNumber;
+results.nCycles     = nCycles;
+results.VAF         = VAFvals;
+results.optimalK    = optM;
+results.W           = W_mean;
+results.H           = H_mean;
+results.muscleNames = muscleNames;
+
+save('synergy_results_merged.mat','results');
+fprintf('Results saved to synergy_results_merged.mat\n');
+
+%% ----------------------------------------------------------
 %  LOCAL FUNCTIONS
-% ==========================================================
+% ----------------------------------------------------------
 
 function out = fft_bandpass(signal, fs, lowHz, highHz)
     n    = length(signal);
     f    = (0:n-1) * (fs/n);
     F    = fft(signal);
-    mask = zeros(1, n);
+    mask = zeros(1,n);
     if lowHz == 0
         mask(f <= highHz)                    = 1;
         mask(f >= fs - highHz)               = 1;
@@ -515,17 +450,17 @@ function out = fft_bandpass(signal, fs, lowHz, highHz)
 end
 
 function [W, H, rms_val] = custom_nnmf(V, r, replicates)
-    [m, n]   = size(V);
+    [m,n]    = size(V);
     best_rms = Inf;
     W = []; H = [];
     for rep = 1:replicates
-        Wr = abs(randn(m, r));
-        Hr = abs(randn(r, n));
+        Wr = abs(randn(m,r));
+        Hr = abs(randn(r,n));
         for iter = 1:500
-            Hr = Hr .* (Wr' * V)  ./ max(Wr' * Wr * Hr,  1e-10);
-            Wr = Wr .* (V  * Hr') ./ max(Wr  * Hr * Hr', 1e-10);
+            Hr = Hr .* (Wr'*V)   ./ max(Wr'*Wr*Hr,   1e-10);
+            Wr = Wr .* (V*Hr')   ./ max(Wr*Hr*Hr',   1e-10);
         end
-        rms_cur = norm(V - Wr*Hr, 'fro') / sqrt(m*n);
+        rms_cur = norm(V - Wr*Hr,'fro') / sqrt(m*n);
         if rms_cur < best_rms
             best_rms = rms_cur;
             W = Wr; H = Hr;
