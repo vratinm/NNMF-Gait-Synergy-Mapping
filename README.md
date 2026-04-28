@@ -82,11 +82,11 @@ VAF = 100 × ( 1 - ‖V - W×H‖² / ‖V‖² )  >  90%
 ---
 
 ## Output Map
-<img width="647" height="548" alt="Figure 1" src="https://github.com/user-attachments/assets/163a69c0-9dd4-4bc5-ab19-2c7002794cb6" />
+<img width="610" height="577" alt="Figure 1 Upd" src="https://github.com/user-attachments/assets/aa24326c-e15f-4bf1-9100-987b5d50e615" />
 
-<img width="613" height="481" alt="Figure 2" src="https://github.com/user-attachments/assets/12fe55ca-b7e7-4f5d-b60a-7e407ae9cd9a" />
+<img width="633" height="623" alt="Figure 2 Upd" src="https://github.com/user-attachments/assets/73cbe74c-d31a-4188-9e91-4ed952982a08" />
 
-Possible synergy explanations:
+Possible synergy explanations (Old):
 
 1. Quadriceps muscle w/ the soleus muscles = weight-bearing during stance phase.
 
@@ -95,9 +95,9 @@ Possible synergy explanations:
 3. Hamstring heavy synergy -- knee flexion in later stance.
 
 
-<img width="574" height="502" alt="Figure 3" src="https://github.com/user-attachments/assets/b6d7f821-79fc-4099-b27d-502edb87df19" />
+<img width="489" height="424" alt="Figure 3 Upd" src="https://github.com/user-attachments/assets/4f1ce29c-77f9-41e1-aa18-cbad5065363c" />
 
-<img width="847" height="714" alt="Figure 4" src="https://github.com/user-attachments/assets/79572ca0-46f7-4a3a-a718-5709a7d84c1c" />
+<img width="870" height="717" alt="Figure 4 Upd" src="https://github.com/user-attachments/assets/26352913-2e76-415c-82c6-b3cbad32462f" />
 
 
 ## Reference Figures
