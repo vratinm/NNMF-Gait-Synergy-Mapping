@@ -54,15 +54,17 @@ VAF = 100 × ( 1 - ‖V - W×H‖² / ‖V‖² )  >  90%
 
 ## Lower Muscles Groups of Interest
 
-| Code | Muscle | Location |
-|------|--------|----------|
-| `VM` | Vastus Medialis | Inner quadricep |
-| `RF` | Rectus Femoris | Mid quad |
-| `BF` | Biceps Femoris | Hamstring |
-| `ST` | Semitendinosus | Hamstring |
-| `TA` | Tibialis Anterior | Shin |
-| `SO` | Soleus | Deep Calf |
-| `LG` | Lateral Gastrocnemius | Outer Calf |
+# Muscle Reference
+
+| Code | Muscle | Location | Purpose during walking |
+|------|--------|----------|----------------------|
+| `VM` | Vastus Medialis | Inner quadricep | Extends the knee and stabilises the patella during weight acceptance and mid-stance |
+| `RF` | Rectus Femoris | Mid quad | Extends the knee at loading response; also flexes the hip to advance the limb during swing |
+| `BF` | Biceps Femoris | Hamstring | Decelerates the swinging leg before heel strike; assists hip extension in early stance |
+| `ST` | Semitendinosus | Hamstring | Works with BF to control knee flexion at pre-swing and decelerate the leg before contact |
+| `TA` | Tibialis Anterior | Shin | Dorsiflexes the foot at heel strike to prevent foot slap; lifts the foot during swing for clearance |
+| `SO` | Soleus | Deep Calf | Plantarflexes the foot at push-off to generate forward propulsion at terminal stance |
+| `LG` | Lateral Gastrocnemius | Outer Calf | Works with SO to produce push-off propulsion; also assists knee flexion at the start of swing |
 
 ---
 
