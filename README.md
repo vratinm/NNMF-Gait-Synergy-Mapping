@@ -1,3 +1,4 @@
+<img width="854" height="722" alt="Screenshot 2026-04-28 at 4 27 35 PM" src="https://github.com/user-attachments/assets/48ea8c8a-4e42-4d2f-8a08-7225fbb81e20" />
 # EMG Muscle Synergy Analysis (NNMF)
 
 ![MATLAB](https://img.shields.io/badge/MATLAB-Signal%20Processing-blue)
@@ -86,6 +87,7 @@ VAF = 100 × ( 1 - ‖V - W×H‖² / ‖V‖² )  >  90%
 ## Output Map
 <img width="610" height="577" alt="Figure 1 Upd" src="https://github.com/user-attachments/assets/aa24326c-e15f-4bf1-9100-987b5d50e615" />
 
+
 <img width="633" height="623" alt="Figure 2 Upd" src="https://github.com/user-attachments/assets/73cbe74c-d31a-4188-9e91-4ed952982a08" />
 
 Possible synergy explanations (Old):
@@ -99,7 +101,8 @@ Possible synergy explanations (Old):
 
 <img width="489" height="424" alt="Figure 3 Upd" src="https://github.com/user-attachments/assets/4f1ce29c-77f9-41e1-aa18-cbad5065363c" />
 
-<img width="870" height="717" alt="Figure 4 Upd" src="https://github.com/user-attachments/assets/26352913-2e76-415c-82c6-b3cbad32462f" />
+
+<img width="864" height="720" alt="Screenshot 2026-04-28 at 4 28 09 PM" src="https://github.com/user-attachments/assets/c39df7af-ff74-4e65-ad18-be9cc9ccc8b8" />
 
 
 ## Reference Figures
