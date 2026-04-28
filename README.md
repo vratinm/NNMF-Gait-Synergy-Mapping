@@ -91,5 +91,11 @@ VAF = 100 × ( 1 - ‖V - W×H‖² / ‖V‖² )  >  90%
 <img width="847" height="714" alt="Figure 4" src="https://github.com/user-attachments/assets/79572ca0-46f7-4a3a-a718-5709a7d84c1c" />
 
 
+## Reference Figures
+
+1. <img width="850" height="270" alt="image" src="https://github.com/user-attachments/assets/50b1c214-47f4-4e26-a652-274dfc58b6d7" />
+
+[1] Sherratt, Freddie & Plummer, Andrew & Iravani, Pejman. (2021). Understanding LSTM Network Behaviour of IMU-Based Locomotion Mode Recognition for Applications in Prostheses and Wearables. Sensors. 21. 1264. 10.3390/s21041264. 
+
 
 
