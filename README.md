@@ -88,7 +88,8 @@ VAF = 100 × ( 1 - ‖V - W×H‖² / ‖V‖² )  >  90%
 
 <img width="574" height="502" alt="Figure 3" src="https://github.com/user-attachments/assets/b6d7f821-79fc-4099-b27d-502edb87df19" />
 
-<img width="801" height="595" alt="Figure 4" src="https://github.com/user-attachments/assets/3e2770c3-faf9-4352-945b-3b5b0e170ede" />
+<img width="847" height="714" alt="Figure 4" src="https://github.com/user-attachments/assets/79572ca0-46f7-4a3a-a718-5709a7d84c1c" />
+
 
 
 
