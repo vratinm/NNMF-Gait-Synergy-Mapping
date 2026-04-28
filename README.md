@@ -64,8 +64,6 @@ VAF = 100 × ( 1 - ‖V - W×H‖² / ‖V‖² )  >  90%
 | `SO` | Soleus | Deep Calf |
 | `LG` | Lateral Gastrocnemius | Outer Calf |
 
-<img width="1024x.5" height="610x.5" alt="image" src="https://github.com/user-attachments/assets/dae701c9-bb7d-4cfb-ab19-761761980c85" />
-
 ---
 
 ## Requirements
@@ -84,5 +82,14 @@ VAF = 100 × ( 1 - ‖V - W×H‖² / ‖V‖² )  >  90%
 ---
 
 ## Output Map
+<img width="647" height="548" alt="Figure 1" src="https://github.com/user-attachments/assets/163a69c0-9dd4-4bc5-ab19-2c7002794cb6" />
 
-<img width="832" height="530" alt="Screenshot 2026-04-21 at 2 39 54 PM" src="https://github.com/user-attachments/assets/94d38ec0-8511-4f08-8480-0281f2b29eee" /> 
+<img width="613" height="481" alt="Figure 2" src="https://github.com/user-attachments/assets/12fe55ca-b7e7-4f5d-b60a-7e407ae9cd9a" />
+
+<img width="574" height="502" alt="Figure 3" src="https://github.com/user-attachments/assets/b6d7f821-79fc-4099-b27d-502edb87df19" />
+
+<img width="801" height="595" alt="Figure 4" src="https://github.com/user-attachments/assets/3e2770c3-faf9-4352-945b-3b5b0e170ede" />
+
+
+
+
