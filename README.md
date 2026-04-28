@@ -1,4 +1,3 @@
-<img width="854" height="722" alt="Screenshot 2026-04-28 at 4 27 35 PM" src="https://github.com/user-attachments/assets/48ea8c8a-4e42-4d2f-8a08-7225fbb81e20" />
 # EMG Muscle Synergy Analysis (NNMF)
 
 ![MATLAB](https://img.shields.io/badge/MATLAB-Signal%20Processing-blue)
