@@ -86,6 +86,15 @@ VAF = 100 × ( 1 - ‖V - W×H‖² / ‖V‖² )  >  90%
 
 <img width="613" height="481" alt="Figure 2" src="https://github.com/user-attachments/assets/12fe55ca-b7e7-4f5d-b60a-7e407ae9cd9a" />
 
+Possible synergy explanations:
+
+1. Quadriceps muscle w/ the soleus muscles = weight-bearing during stance phase.
+
+2. Co-activated TA with plantar flexors = compensation mechanism.
+
+3. Hamstring heavy synergy -- knee flexion in later stance.
+
+
 <img width="574" height="502" alt="Figure 3" src="https://github.com/user-attachments/assets/b6d7f821-79fc-4099-b27d-502edb87df19" />
 
 <img width="847" height="714" alt="Figure 4" src="https://github.com/user-attachments/assets/79572ca0-46f7-4a3a-a718-5709a7d84c1c" />
